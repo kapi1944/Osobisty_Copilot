@@ -3,6 +3,22 @@ import { DatabaseSync } from 'node:sqlite';
 // Migracje są dopisywane na końcu; numer wersji bazy to liczba wykonanych migracji.
 const migracje: string[] = [
   'CREATE TABLE ustawienia (klucz TEXT PRIMARY KEY, wartosc TEXT NOT NULL) STRICT',
+  `CREATE TABLE produkty (
+    id TEXT PRIMARY KEY,
+    adres TEXT NOT NULL,
+    adresKanoniczny TEXT NOT NULL,
+    tytul TEXT NOT NULL,
+    kategoria TEXT NOT NULL,
+    notatki TEXT NOT NULL,
+    cena REAL,
+    walutaCeny TEXT NOT NULL,
+    wysylka REAL,
+    walutaWysylki TEXT NOT NULL,
+    dataObserwacji TEXT NOT NULL,
+    utworzono TEXT NOT NULL,
+    zmieniono TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX produkty_adres ON produkty (adresKanoniczny)`,
 ];
 
 export function otworzBaze(sciezka: string): DatabaseSync {

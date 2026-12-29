@@ -1,33 +1,179 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ZestawKryteriow } from '../../serwer/kryteria.ts';
+import type { Produkt } from '../../serwer/produkty.ts';
 import './styl.css';
 
+const pustyFormularz = () => ({
+  adres: '', tytul: '', kategoria: '', notatki: '', cena: '', walutaCeny: 'PLN', wysylka: '', walutaWysylki: 'PLN',
+  dataObserwacji: new Date().toLocaleDateString('sv-SE'),
+});
+type Formularz = ReturnType<typeof pustyFormularz>;
+
+async function api<T>(sciezka: string, metoda = 'GET', tresc?: unknown): Promise<{ kod: number; dane: T & { komunikat?: string } }> {
+  const odpowiedz = await fetch(sciezka, {
+    method: metoda,
+    headers: metoda === 'GET' ? {} : { 'Content-Type': 'application/json' },
+    body: tresc === undefined ? undefined : typeof tresc === 'string' ? tresc : JSON.stringify(tresc),
+  });
+  const dane = await odpowiedz.json().catch(() => ({ komunikat: `Błąd ${odpowiedz.status}.` }));
+  return { kod: odpowiedz.status, dane };
+}
+
+const kwota = (wartosc: number | null, waluta: string) => (wartosc === null ? 'brak danych' : `${wartosc.toLocaleString('pl-PL')} ${waluta}`);
+
 function Aplikacja() {
+  const [produkty, ustawProdukty] = useState<Produkt[]>([]);
   const [zestaw, ustawZestaw] = useState<ZestawKryteriow>();
-  const [blad, ustawBlad] = useState('');
+  const [formularz, ustawFormularz] = useState<Formularz>(pustyFormularz);
+  const [edytowany, ustawEdytowany] = useState('');
+  const [duplikat, ustawDuplikat] = useState<Produkt>();
+  const [szukane, ustawSzukane] = useState('');
+  const [komunikat, ustawKomunikat] = useState('');
+
+  const blad = (e: unknown) => ustawKomunikat(e instanceof Error ? e.message : 'Brak połączenia z serwerem.');
+  async function odswiez() {
+    const { kod, dane } = await api<Produkt[]>('/api/produkty');
+    if (kod !== 200) throw new Error(dane.komunikat);
+    ustawProdukty(dane);
+  }
   useEffect(() => {
-    fetch('/api/kryteria')
-      .then(async (o) => {
-        if (!o.ok) throw new Error((await o.json()).komunikat);
-        ustawZestaw(await o.json());
-      })
-      .catch((e: Error) => ustawBlad(e.message));
+    odswiez().catch(blad);
+    api<ZestawKryteriow>('/api/kryteria').then(({ kod, dane }) => (kod === 200 ? ustawZestaw(dane) : ustawKomunikat(dane.komunikat ?? ''))).catch(blad);
   }, []);
+
+  function wyczysc() {
+    ustawFormularz(pustyFormularz());
+    ustawEdytowany('');
+    ustawDuplikat(undefined);
+  }
+
+  async function zapisz(pozwolDuplikat = false) {
+    const { kod, dane } = await api<{ duplikat?: Produkt }>(edytowany ? `/api/produkty/${edytowany}` : '/api/produkty', edytowany ? 'PUT' : 'POST', { ...formularz, pozwolDuplikat });
+    ustawKomunikat(kod < 300 ? 'Zapisano.' : (dane.komunikat ?? 'Nie zapisano.'));
+    if (kod === 409) return ustawDuplikat(dane.duplikat);
+    if (kod >= 300) return;
+    wyczysc();
+    await odswiez();
+  }
+
+  function wyslij(zdarzenie: FormEvent) {
+    zdarzenie.preventDefault();
+    zapisz().catch(blad);
+  }
+
+  function edytuj(p: Produkt) {
+    ustawFormularz({ ...p, cena: p.cena?.toString() ?? '', wysylka: p.wysylka?.toString() ?? '' });
+    ustawEdytowany(p.id);
+    ustawDuplikat(undefined);
+    window.scrollTo({ top: 0 });
+  }
+
+  async function usun(p: Produkt) {
+    if (!window.confirm(`Usunąć „${p.tytul || p.adres}”? Tej operacji nie można cofnąć.`)) return;
+    const { kod, dane } = await api(`/api/produkty/${p.id}`, 'DELETE');
+    ustawKomunikat(kod === 200 ? 'Usunięto.' : (dane.komunikat ?? 'Nie usunięto.'));
+    if (edytowany === p.id) wyczysc();
+    await odswiez();
+  }
+
+  async function przywroc(zdarzenie: ChangeEvent<HTMLInputElement>) {
+    const pole = zdarzenie.target;
+    const plik = pole.files?.[0];
+    if (!plik) return;
+    const { kod, dane } = await api<{ dodane: number; pominiete: number }>('/api/kopia', 'POST', await plik.text());
+    pole.value = '';
+    ustawKomunikat(kod === 200 ? `Przywrócono: dodane ${dane.dodane}, już były ${dane.pominiete}.` : (dane.komunikat ?? 'Nie przywrócono.'));
+    await odswiez();
+  }
+
+  const pole = (nazwa: keyof Formularz, etykieta: string, dodatki: Record<string, unknown> = {}) => (
+    <label>
+      {etykieta}
+      <input value={formularz[nazwa]} onChange={(e) => ustawFormularz({ ...formularz, [nazwa]: e.target.value })} {...dodatki} />
+    </label>
+  );
+
+  const fraza = szukane.trim().toLocaleLowerCase('pl');
+  const widoczne = produkty.filter((p) => `${p.tytul} ${p.kategoria} ${p.notatki} ${p.adres}`.toLocaleLowerCase('pl').includes(fraza));
+
   return (
     <main>
       <h1>Osobisty Copilot</h1>
-      {blad && <p role="alert">{blad}</p>}
+      <p role="status">{komunikat}</p>
+
+      <form onSubmit={wyslij}>
+        <h2>{edytowany ? 'Edycja produktu' : 'Nowy produkt'}</h2>
+        {pole('adres', 'Adres produktu', { type: 'url', required: true, placeholder: 'https://…' })}
+        {pole('tytul', 'Tytuł')}
+        {pole('kategoria', 'Kategoria')}
+        <div className="para">
+          {pole('cena', 'Cena', { inputMode: 'decimal' })}
+          {pole('walutaCeny', 'Waluta ceny', { maxLength: 3 })}
+          {pole('wysylka', 'Wysyłka', { inputMode: 'decimal' })}
+          {pole('walutaWysylki', 'Waluta wysyłki', { maxLength: 3 })}
+        </div>
+        {pole('dataObserwacji', 'Data obserwacji ceny', { type: 'date' })}
+        <label>
+          Notatki
+          <textarea value={formularz.notatki} onChange={(e) => ustawFormularz({ ...formularz, notatki: e.target.value })} />
+        </label>
+        {duplikat && (
+          <div role="alert" className="ostrzezenie">
+            <p>Podobny produkt: <a href={duplikat.adres} target="_blank" rel="noreferrer">{duplikat.tytul || duplikat.adres}</a></p>
+            <button type="button" onClick={() => zapisz(true).catch(blad)}>Zapisz mimo to</button>
+          </div>
+        )}
+        <div className="przyciski">
+          <button type="submit">{edytowany ? 'Zapisz zmiany' : 'Dodaj produkt'}</button>
+          {(edytowany || duplikat) && <button type="button" onClick={wyczysc}>Anuluj</button>}
+        </div>
+      </form>
+
+      <section>
+        <h2>Katalog {produkty.length}/50</h2>
+        <label>
+          Szukaj
+          <input type="search" value={szukane} onChange={(e) => ustawSzukane(e.target.value)} />
+        </label>
+        {produkty.length === 0 && <p>Nie ma jeszcze produktów.</p>}
+        <ul className="produkty">
+          {widoczne.map((p) => (
+            <li key={p.id}>
+              <a href={p.adres} target="_blank" rel="noreferrer">{p.tytul || p.adres}</a>
+              <span>{p.kategoria || 'bez kategorii'} · cena: {kwota(p.cena, p.walutaCeny)} · wysyłka: {kwota(p.wysylka, p.walutaWysylki)} · wpis ręczny {p.dataObserwacji}</span>
+              {p.notatki && <span>{p.notatki}</span>}
+              <div className="przyciski">
+                <button type="button" onClick={() => edytuj(p)}>Edytuj</button>
+                <button type="button" onClick={() => usun(p).catch(blad)}>Usuń</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section>
+        <h2>Eksport i kopia</h2>
+        <div className="przyciski">
+          <a href="/api/eksport.csv">Eksportuj CSV</a>
+          <a href="/api/kopia">Pobierz kopię (JSON)</a>
+        </div>
+        <label>
+          Przywróć z kopii (dokłada brakujące, niczego nie nadpisuje)
+          <input type="file" accept=".json,application/json" onChange={(e) => przywroc(e).catch(blad)} />
+        </label>
+      </section>
+
       {zestaw && (
-        <section>
-          <h2>Kryteria oceny ({zestaw.kryteria.length})</h2>
+        <details>
+          <summary>Kryteria oceny ({zestaw.kryteria.length})</summary>
           {zestaw.zrodlo === 'PRZYKLAD' && <p>To kryteria przykładowe. Własne zapisz w dane/kryteria.local.json.</p>}
           <ul>
             {zestaw.kryteria.map((k) => (
               <li key={k.id}><strong>{k.nazwa}</strong> — {k.pytanie}</li>
             ))}
           </ul>
-        </section>
+        </details>
       )}
     </main>
   );

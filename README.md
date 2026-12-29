@@ -1,6 +1,6 @@
 # Osobisty Copilot
 
-Lokalne narzędzie do wyboru produktów: kandydaci → TOP 10 → raport. Stan: fundament (C0) — interfejs, lokalny serwer, baza SQLite i wczytywanie kryteriów. Katalog produktów jeszcze nie istnieje.
+Lokalne narzędzie do wyboru produktów: kandydaci → TOP 10 → raport. Stan: katalog produktów (C1) — dodawanie i edycja, ostrzeżenie o duplikacie adresu, eksport CSV i kopia JSON. Oceny i TOP 10 jeszcze nie istnieją.
 
 ## Uruchomienie (Node 24)
 
@@ -11,6 +11,10 @@ npm start
 ```
 
 Adres: `http://127.0.0.1:5180`. Praca nad interfejsem: `npm run dev:serwer` i `npm run dev`.
+
+## Dane i kopie
+
+Produkty są w `dane/copilot.db` (poza Gitem). Kopię JSON pobierasz przyciskiem i trzymasz poza folderem projektu; przywracanie dokłada brakujące produkty i wcześniej zapisuje bazę w `dane/kopie/`.
 
 ## Kryteria
 
