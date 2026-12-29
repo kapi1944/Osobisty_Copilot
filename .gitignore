@@ -3,6 +3,7 @@ dist/
 dane/*.db
 dane/*.db-*
 dane/*.local.json
+dane/kopie/
 *.log
 
 # Sekrety i klucze - nie wysylac na GitHuba
