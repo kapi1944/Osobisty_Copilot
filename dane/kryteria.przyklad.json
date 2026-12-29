@@ -1,0 +1,4 @@
+[
+  { "id": "przyklad-1", "poziom": "PODSTAWOWA", "nazwa": "Problem klienta", "pytanie": "Czy produkt rozwiązuje zauważalny problem?", "wspiera": "problem" },
+  { "id": "przyklad-2", "poziom": "SREDNIA", "nazwa": "Prezentacja", "pytanie": "Czy działanie da się pokazać na krótkim filmie?", "wspiera": "demonstracja" }
+]

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+dane/*.db
+dane/*.db-*
+dane/*.local.json
+*.log
