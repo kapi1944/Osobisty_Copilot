@@ -4,7 +4,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { wersjaSchematu } from './baza.ts';
 import type { ZestawKryteriow } from './kryteria.ts';
-import { BladDanych, dodaj, doCsv, lista, przywroc, sprawdzDane, usun, zmien, znajdzDuplikat } from './produkty.ts';
+import { BladDanych, dodaj, doCsv, lista, ocen, przywroc, sprawdzOcene, sprawdzDane, usun, zmien, znajdzDuplikat } from './produkty.ts';
 
 const typy: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const limitTresci = 5_000_000;
@@ -55,6 +55,7 @@ export function utworzSerwer(opcje: {
     }
     const sciezka = new URL(zadanie.url ?? '/', 'http://127.0.0.1').pathname;
     const id = /^\/api\/produkty\/([\w-]+)$/.exec(sciezka)?.[1];
+    const ocenianyId = /^\/api\/produkty\/([\w-]+)\/ocena$/.exec(sciezka)?.[1];
 
     if (metoda === 'GET') {
       const dzis = new Date().toISOString().slice(0, 10);
@@ -85,6 +86,10 @@ export function utworzSerwer(opcje: {
       const duplikat = tresc.pozwolDuplikat === true ? undefined : znajdzDuplikat(baza, dane.adres, id);
       if (duplikat) return wyslij(odpowiedz, 409, { komunikat: 'Inny produkt ma ten sam adres.', duplikat });
       return zmien(baza, id, dane) ? wyslij(odpowiedz, 200, { id }) : wyslij(odpowiedz, 404, { komunikat: 'Nie ma takiego produktu.' });
+    }
+    if (metoda === 'PUT' && ocenianyId) {
+      const ocena = sprawdzOcene(await czytajJson(zadanie));
+      return ocen(baza, ocenianyId, ocena) ? wyslij(odpowiedz, 200, { id: ocenianyId }) : wyslij(odpowiedz, 404, { komunikat: 'Nie ma takiego produktu.' });
     }
     if (metoda === 'DELETE' && id) {
       return usun(baza, id) ? wyslij(odpowiedz, 200, { id }) : wyslij(odpowiedz, 404, { komunikat: 'Nie ma takiego produktu.' });

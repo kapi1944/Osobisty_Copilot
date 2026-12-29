@@ -1,5 +1,5 @@
 import { strict as sprawdz } from 'node:assert';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,7 +7,8 @@ import { test as testuj } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { otworzBaze } from './baza.ts';
 import { sprawdzKryteria, wczytajKryteria } from './kryteria.ts';
-import { dodaj, doCsv, kanonizuj, lista, przywroc, sprawdzDane } from './produkty.ts';
+import { cenaMinimalna, pustaOcena, wynik } from './ocena.ts';
+import { dodaj, doCsv, kanonizuj, lista, ocen, przywroc, sprawdzDane, sprawdzOcene, zmien } from './produkty.ts';
 import { utworzSerwer } from './serwer.ts';
 
 function tymczasowaBaza() {
@@ -51,6 +52,51 @@ testuj('CSV ma BOM, przecinek dziesiętny i nie uruchamia formuł', () => {
   sprawdz.ok(csv.includes(`"'=HYPERLINK(""x"")"`));
   sprawdz.ok(csv.includes(';12,5;'));
   baza.close();
+});
+
+testuj('wynik i cena minimalna nie zgadują brakujących danych', () => {
+  const pelne = { wow: 5, problem: 5, nowosc: 5, demonstracja: 5, konkurencja: 5, ryzyko: 5 };
+  sprawdz.equal(wynik(pelne), 100);
+  sprawdz.equal(wynik({ ...pelne, wow: 0 }), 75);
+  sprawdz.equal(wynik({ wow: 5 }), null);
+  const ceny = { cena: 10, walutaCeny: 'PLN', wysylka: 5, walutaWysylki: 'PLN', ocena: pustaOcena() };
+  sprawdz.equal(cenaMinimalna(ceny), 50);
+  sprawdz.equal(cenaMinimalna({ ...ceny, wysylka: null }), null);
+  sprawdz.equal(cenaMinimalna({ ...ceny, walutaCeny: 'USD' }), null);
+  sprawdz.equal(cenaMinimalna({ ...ceny, walutaCeny: 'USD', ocena: { ...pustaOcena(), kosztPln: 40 } }), 75);
+  sprawdz.throws(() => sprawdzOcene({ punkty: { wow: 6 } }));
+  sprawdz.throws(() => sprawdzOcene({ lista: { k01: 'MOŻE' } }));
+});
+
+testuj('TOP 10 jest ręczne, ograniczone, a edycja produktu nie kasuje oceny', () => {
+  const baza = otworzBaze(':memory:');
+  const dane = (i: number) => sprawdzDane({ adres: `https://example.com/t/${i}` });
+  for (let i = 0; i < 11; i += 1) dodaj(baza, dane(i));
+  sprawdz.equal(lista(baza).filter((p) => p.ocena.top10).length, 0);
+  const wybor = { ...pustaOcena(), top10: true, lista: { k01: 'TAK' as const } };
+  const ids = lista(baza).map((p) => p.id);
+  for (const id of ids.slice(0, 10)) ocen(baza, id, wybor);
+  sprawdz.throws(() => ocen(baza, ids[10]!, wybor), /pełne/);
+  zmien(baza, ids[0]!, dane(100));
+  sprawdz.equal(lista(baza).find((p) => p.id === ids[0])!.ocena.lista.k01, 'TAK');
+  const pusta = otworzBaze(':memory:');
+  przywroc(pusta, { wersja: 1, produkty: lista(baza) });
+  sprawdz.deepEqual(lista(pusta), lista(baza));
+  baza.close();
+  pusta.close();
+});
+
+testuj('migracja starszej bazy zachowuje produkty i robi kopię', () => {
+  const { katalog, plik, sprzataj } = tymczasowaBaza();
+  const stara = otworzBaze(plik);
+  dodaj(stara, sprawdzDane({ adres: 'https://example.com/s', tytul: 'Stary' }));
+  stara.exec('ALTER TABLE produkty DROP COLUMN ocena; PRAGMA user_version = 2');
+  stara.close();
+  const nowa = otworzBaze(plik);
+  sprawdz.equal(lista(nowa)[0]!.tytul, 'Stary');
+  sprawdz.equal(readdirSync(join(katalog, 'kopie')).length, 1);
+  nowa.close();
+  sprzataj();
 });
 
 testuj('przykładowe kryteria są poprawne, a błędne odrzucane', () => {

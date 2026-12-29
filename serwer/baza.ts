@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 // Migracje są dopisywane na końcu; numer wersji bazy to liczba wykonanych migracji.
@@ -19,6 +21,7 @@ const migracje: string[] = [
     zmieniono TEXT NOT NULL
   ) STRICT;
   CREATE INDEX produkty_adres ON produkty (adresKanoniczny)`,
+  "ALTER TABLE produkty ADD COLUMN ocena TEXT NOT NULL DEFAULT '{}'",
 ];
 
 export function otworzBaze(sciezka: string): DatabaseSync {
@@ -27,6 +30,12 @@ export function otworzBaze(sciezka: string): DatabaseSync {
   if (wersja > migracje.length) {
     baza.close();
     throw new Error('Baza pochodzi z nowszej wersji aplikacji.');
+  }
+  // Kopia przed zmianą schematu istniejącej bazy.
+  if (wersja > 0 && wersja < migracje.length && sciezka !== ':memory:') {
+    const katalog = join(dirname(sciezka), 'kopie');
+    mkdirSync(katalog, { recursive: true });
+    baza.prepare('VACUUM INTO ?').run(join(katalog, `przed-migracja-${wersja}-${Date.now()}.db`));
   }
   for (let i = wersja; i < migracje.length; i += 1) {
     baza.exec('BEGIN');

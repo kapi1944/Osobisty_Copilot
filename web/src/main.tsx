@@ -1,7 +1,9 @@
 import { StrictMode, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ZestawKryteriow } from '../../serwer/kryteria.ts';
+import { limitTop, wynik } from '../../serwer/ocena.ts';
 import type { Produkt } from '../../serwer/produkty.ts';
+import { OcenaProduktu } from './ocena.tsx';
 import './styl.css';
 
 const pustyFormularz = () => ({
@@ -30,6 +32,9 @@ function Aplikacja() {
   const [duplikat, ustawDuplikat] = useState<Produkt>();
   const [szukane, ustawSzukane] = useState('');
   const [komunikat, ustawKomunikat] = useState('');
+  const [widok, ustawWidok] = useState('WSZYSTKIE');
+  const [wedlugWyniku, ustawWedlugWyniku] = useState(false);
+  const [oceniany, ustawOceniany] = useState('');
 
   const blad = (e: unknown) => ustawKomunikat(e instanceof Error ? e.message : 'Brak połączenia z serwerem.');
   async function odswiez() {
@@ -63,7 +68,8 @@ function Aplikacja() {
   }
 
   function edytuj(p: Produkt) {
-    ustawFormularz({ ...p, cena: p.cena?.toString() ?? '', wysylka: p.wysylka?.toString() ?? '' });
+    const { ocena: _ocena, ...pola } = p;
+    ustawFormularz({ ...pola, cena: p.cena?.toString() ?? '', wysylka: p.wysylka?.toString() ?? '' });
     ustawEdytowany(p.id);
     ustawDuplikat(undefined);
     window.scrollTo({ top: 0 });
@@ -74,6 +80,12 @@ function Aplikacja() {
     const { kod, dane } = await api(`/api/produkty/${p.id}`, 'DELETE');
     ustawKomunikat(kod === 200 ? 'Usunięto.' : (dane.komunikat ?? 'Nie usunięto.'));
     if (edytowany === p.id) wyczysc();
+    await odswiez();
+  }
+
+  async function zapiszOcene(p: Produkt, ocena: unknown) {
+    const { kod, dane } = await api(`/api/produkty/${p.id}/ocena`, 'PUT', ocena);
+    ustawKomunikat(kod === 200 ? `Zapisano: ${p.tytul || p.adres}.` : (dane.komunikat ?? 'Nie zapisano.'));
     await odswiez();
   }
 
@@ -95,7 +107,10 @@ function Aplikacja() {
   );
 
   const fraza = szukane.trim().toLocaleLowerCase('pl');
-  const widoczne = produkty.filter((p) => `${p.tytul} ${p.kategoria} ${p.notatki} ${p.adres}`.toLocaleLowerCase('pl').includes(fraza));
+  const widoczne = produkty.filter((p) => `${p.tytul} ${p.kategoria} ${p.notatki} ${p.adres}`.toLocaleLowerCase('pl').includes(fraza))
+    .filter((p) => (widok === 'TOP' ? p.ocena.top10 : widok === 'BEZ_OCENY' ? wynik(p.ocena.punkty) === null : true));
+  if (wedlugWyniku) widoczne.sort((a, b) => (wynik(b.ocena.punkty) ?? -1) - (wynik(a.ocena.punkty) ?? -1));
+  const wybrane = produkty.filter((p) => p.ocena.top10).length;
 
   return (
     <main>
@@ -136,6 +151,20 @@ function Aplikacja() {
           Szukaj
           <input type="search" value={szukane} onChange={(e) => ustawSzukane(e.target.value)} />
         </label>
+        <p>TOP {limitTop}: wybrane {wybrane}. Wybierasz sam — wynik tylko sortuje.</p>
+        <div className="przyciski">
+          <label>
+            Pokaż
+            <select value={widok} onChange={(e) => ustawWidok(e.target.value)}>
+              <option value="WSZYSTKIE">wszystkie</option>
+              <option value="BEZ_OCENY">bez oceny</option>
+              <option value="TOP">TOP {limitTop}</option>
+            </select>
+          </label>
+          <button type="button" aria-pressed={wedlugWyniku} onClick={() => ustawWedlugWyniku(!wedlugWyniku)}>
+            {wedlugWyniku ? 'Kolejność: według wyniku' : 'Kolejność: najnowsze'}
+          </button>
+        </div>
         {produkty.length === 0 && <p>Nie ma jeszcze produktów.</p>}
         <ul className="produkty">
           {widoczne.map((p) => (
@@ -143,10 +172,14 @@ function Aplikacja() {
               <a href={p.adres} target="_blank" rel="noreferrer">{p.tytul || p.adres}</a>
               <span>{p.kategoria || 'bez kategorii'} · cena: {kwota(p.cena, p.walutaCeny)} · wysyłka: {kwota(p.wysylka, p.walutaWysylki)} · wpis ręczny {p.dataObserwacji}</span>
               {p.notatki && <span>{p.notatki}</span>}
+              <span>{p.ocena.top10 ? '★ TOP 10 · ' : ''}wynik: {wynik(p.ocena.punkty) ?? 'brak oceny'}</span>
               <div className="przyciski">
+                <button type="button" aria-expanded={oceniany === p.id} onClick={() => ustawOceniany(oceniany === p.id ? '' : p.id)}>Oceń</button>
+                <button type="button" onClick={() => zapiszOcene(p, { ...p.ocena, top10: !p.ocena.top10 }).catch(blad)}>{p.ocena.top10 ? 'Usuń z TOP 10' : 'Dodaj do TOP 10'}</button>
                 <button type="button" onClick={() => edytuj(p)}>Edytuj</button>
                 <button type="button" onClick={() => usun(p).catch(blad)}>Usuń</button>
               </div>
+              {oceniany === p.id && <OcenaProduktu key={p.zmieniono} produkt={p} kryteria={zestaw?.kryteria ?? []} zapisz={(o) => zapiszOcene(p, o).catch(blad)} />}
             </li>
           ))}
         </ul>

@@ -1,5 +1,6 @@
 :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
 * { box-sizing: border-box; }
+.para > label { align-content: end; }
 main { max-width: 760px; margin: 0 auto; padding: 24px 16px; overflow-wrap: anywhere; }
 form, label, .produkty li { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr); }
 form { gap: 10px; }
@@ -12,3 +13,7 @@ textarea { min-height: 80px; }
 .produkty { list-style: none; padding: 0; }
 .produkty li { border-top: 1px solid #8886; padding: 12px 0; }
 li { margin: 8px 0; }
+select { font: inherit; padding: 8px; min-width: 0; }
+.ocena { border-left: 3px solid #8886; padding-left: 12px; margin-top: 8px; }
+.ocena small { opacity: 0.7; }
+.ocena details label { margin: 10px 0; }
