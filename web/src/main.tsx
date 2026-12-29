@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import type { ZestawKryteriow } from '../../serwer/kryteria.ts';
 import { limitTop, wynik } from '../../serwer/ocena.ts';
 import type { Produkt } from '../../serwer/produkty.ts';
+import type { Raport } from '../../serwer/raport.ts';
+import { DlaMentora } from './mentor.tsx';
 import { OcenaProduktu } from './ocena.tsx';
 import './styl.css';
 
@@ -35,12 +37,15 @@ function Aplikacja() {
   const [widok, ustawWidok] = useState('WSZYSTKIE');
   const [wedlugWyniku, ustawWedlugWyniku] = useState(false);
   const [oceniany, ustawOceniany] = useState('');
+  const [raporty, ustawRaporty] = useState<Raport[]>([]);
 
   const blad = (e: unknown) => ustawKomunikat(e instanceof Error ? e.message : 'Brak połączenia z serwerem.');
   async function odswiez() {
     const { kod, dane } = await api<Produkt[]>('/api/produkty');
     if (kod !== 200) throw new Error(dane.komunikat);
     ustawProdukty(dane);
+    const zapisane = await api<Raport[]>('/api/raporty');
+    if (zapisane.kod === 200) ustawRaporty(zapisane.dane);
   }
   useEffect(() => {
     odswiez().catch(blad);
@@ -86,6 +91,12 @@ function Aplikacja() {
   async function zapiszOcene(p: Produkt, ocena: unknown) {
     const { kod, dane } = await api(`/api/produkty/${p.id}/ocena`, 'PUT', ocena);
     ustawKomunikat(kod === 200 ? `Zapisano: ${p.tytul || p.adres}.` : (dane.komunikat ?? 'Nie zapisano.'));
+    await odswiez();
+  }
+
+  async function zmienRaport(sciezka: string, metoda: string, opis: string) {
+    const { kod, dane } = await api(sciezka, metoda, {});
+    ustawKomunikat(kod < 300 ? opis : (dane.komunikat ?? 'Nie zapisano.'));
     await odswiez();
   }
 
@@ -184,6 +195,13 @@ function Aplikacja() {
           ))}
         </ul>
       </section>
+
+      <DlaMentora
+        produkty={produkty}
+        raporty={raporty}
+        przygotuj={() => zmienRaport('/api/raporty', 'POST', 'Raport przygotowany.').catch(blad)}
+        oznaczWyslany={(id) => zmienRaport(`/api/raporty/${id}/wyslany`, 'PUT', 'Oznaczono jako wysłany.').catch(blad)}
+      />
 
       <section>
         <h2>Eksport i kopia</h2>

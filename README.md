@@ -1,6 +1,6 @@
 # Osobisty Copilot
 
-Lokalne narzędzie do wyboru produktów: kandydaci → TOP 10 → raport. Stan: katalog produktów (C1) — dodawanie i edycja, ostrzeżenie o duplikacie adresu, eksport CSV i kopia JSON, oceny 0–5 z wagami, lista kontrolna z kryteriów, cena minimalna i ręczne TOP 10 (C2). Raport dla mentora jeszcze nie istnieje.
+Lokalne narzędzie do wyboru produktów: kandydaci → TOP 10 → raport. Stan: katalog produktów (C1) — dodawanie i edycja, ostrzeżenie o duplikacie adresu, eksport CSV i kopia JSON, oceny 0–5 z wagami, lista kontrolna z kryteriów, cena minimalna i ręczne TOP 10 (C2), paczka dla mentora z 10 linkami AliExpress (C3). Aplikacja niczego sama nie wysyła.
 
 ## Uruchomienie (Node 24)
 

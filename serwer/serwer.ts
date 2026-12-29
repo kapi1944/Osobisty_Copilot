@@ -4,7 +4,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { wersjaSchematu } from './baza.ts';
 import type { ZestawKryteriow } from './kryteria.ts';
-import { BladDanych, dodaj, doCsv, lista, ocen, przywroc, sprawdzOcene, sprawdzDane, usun, zmien, znajdzDuplikat } from './produkty.ts';
+import { BladDanych, dodaj, doCsv, lista, listaRaportow, ocen, oznaczWyslany, przygotujRaport, przywroc, sprawdzOcene, sprawdzDane, usun, zmien, znajdzDuplikat } from './produkty.ts';
 
 const typy: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const limitTresci = 5_000_000;
@@ -63,7 +63,8 @@ export function utworzSerwer(opcje: {
       if (sciezka === '/api/kryteria') return wyslij(odpowiedz, 200, opcje.kryteria());
       if (sciezka === '/api/produkty') return wyslij(odpowiedz, 200, lista(baza));
       if (sciezka === '/api/eksport.csv') return pobierz(odpowiedz, `produkty-${dzis}.csv`, 'text/csv', doCsv(lista(baza)));
-      if (sciezka === '/api/kopia') return pobierz(odpowiedz, `copilot-kopia-${dzis}.json`, 'application/json', JSON.stringify({ wersja: 1, produkty: lista(baza) }, null, 2));
+      if (sciezka === '/api/kopia') return pobierz(odpowiedz, `copilot-kopia-${dzis}.json`, 'application/json', JSON.stringify({ wersja: 1, produkty: lista(baza), raporty: listaRaportow(baza) }, null, 2));
+      if (sciezka === '/api/raporty') return wyslij(odpowiedz, 200, listaRaportow(baza));
       if (sciezka.startsWith('/api/')) return void odpowiedz.writeHead(404).end();
       const plik = resolve(join(korzen, sciezka === '/' ? 'index.html' : sciezka));
       if (!plik.startsWith(korzen + sep)) return void odpowiedz.writeHead(404).end();
@@ -86,6 +87,11 @@ export function utworzSerwer(opcje: {
       const duplikat = tresc.pozwolDuplikat === true ? undefined : znajdzDuplikat(baza, dane.adres, id);
       if (duplikat) return wyslij(odpowiedz, 409, { komunikat: 'Inny produkt ma ten sam adres.', duplikat });
       return zmien(baza, id, dane) ? wyslij(odpowiedz, 200, { id }) : wyslij(odpowiedz, 404, { komunikat: 'Nie ma takiego produktu.' });
+    }
+    if (metoda === 'POST' && sciezka === '/api/raporty') return wyslij(odpowiedz, 201, przygotujRaport(baza));
+    const wyslanyId = /^\/api\/raporty\/([\w-]+)\/wyslany$/.exec(sciezka)?.[1];
+    if (metoda === 'PUT' && wyslanyId) {
+      return oznaczWyslany(baza, wyslanyId) ? wyslij(odpowiedz, 200, { id: wyslanyId }) : wyslij(odpowiedz, 404, { komunikat: 'Nie ma takiego raportu do oznaczenia.' });
     }
     if (metoda === 'PUT' && ocenianyId) {
       const ocena = sprawdzOcene(await czytajJson(zadanie));

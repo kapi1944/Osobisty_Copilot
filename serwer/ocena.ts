@@ -26,9 +26,11 @@ export interface Ocena {
   /** Czy produkt jest dla klienta wart ceny minimalnej. */
   wartaCeny: TakNie | null;
   top10: boolean;
+  /** Pełny link AliExpress dla produktu znalezionego w innym portalu. */
+  linkAliexpress: string;
 }
 
-export const pustaOcena = (): Ocena => ({ punkty: {}, lista: {}, kosztPln: null, wartaCeny: null, top10: false });
+export const pustaOcena = (): Ocena => ({ punkty: {}, lista: {}, kosztPln: null, wartaCeny: null, top10: false, linkAliexpress: '' });
 
 /** Wynik 0–100; null, gdy brakuje którejkolwiek z sześciu ocen. */
 export function wynik(punkty: Ocena['punkty']): number | null {
