@@ -4,3 +4,17 @@ dane/*.db
 dane/*.db-*
 dane/*.local.json
 *.log
+
+# Sekrety i klucze - nie wysylac na GitHuba
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.przyklad
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Pliki robocze
+tmp/
