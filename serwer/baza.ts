@@ -22,6 +22,7 @@ const migracje: string[] = [
   ) STRICT;
   CREATE INDEX produkty_adres ON produkty (adresKanoniczny)`,
   "ALTER TABLE produkty ADD COLUMN ocena TEXT NOT NULL DEFAULT '{}'",
+  'CREATE TABLE raporty (id TEXT PRIMARY KEY, przygotowano TEXT NOT NULL, wyslano TEXT, pozycje TEXT NOT NULL) STRICT',
 ];
 
 export function otworzBaze(sciezka: string): DatabaseSync {

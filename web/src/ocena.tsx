@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Kryterium } from '../../serwer/kryteria.ts';
 import { cenaMinimalna, kosztReklamy, marza, nazwyOcen, wynik, type NazwaOceny, type TakNie } from '../../serwer/ocena.ts';
 import type { Produkt } from '../../serwer/produkty.ts';
+import { numerAliexpress } from '../../serwer/raport.ts';
 
 const poziomy = [['PODSTAWOWA', 'Analiza podstawowa'], ['SREDNIA', 'Analiza średnio zaawansowana'], ['ZAAWANSOWANA', 'Analiza zaawansowana']] as const;
 
@@ -78,6 +79,12 @@ export function OcenaProduktu({ produkt, kryteria, zapisz }: { produkt: Produkt;
           : `Cena minimalna: ${minimalna.toLocaleString('pl-PL')} zł (koszt + ${kosztReklamy} zł reklamy + ${marza} zł marży).`}
       </p>
       {takNie('Czy produkt jest dla klienta wart tej ceny?', ocena.wartaCeny ?? '', (w) => ustawOcene({ ...ocena, wartaCeny: (w || null) as TakNie | null }))}
+      {!numerAliexpress(produkt.adres) && (
+        <label>
+          Link AliExpress (potrzebny do raportu dla mentora)
+          <input type="url" value={ocena.linkAliexpress} onChange={(e) => ustawOcene({ ...ocena, linkAliexpress: e.target.value })} />
+        </label>
+      )}
       <button type="submit">Zapisz ocenę</button>
     </form>
   );

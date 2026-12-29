@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { otworzBaze } from './baza.ts';
 import { sprawdzKryteria, wczytajKryteria } from './kryteria.ts';
 import { cenaMinimalna, pustaOcena, wynik } from './ocena.ts';
-import { dodaj, doCsv, kanonizuj, lista, ocen, przywroc, sprawdzDane, sprawdzOcene, zmien } from './produkty.ts';
+import { dodaj, doCsv, kanonizuj, lista, listaRaportow, ocen, oznaczWyslany, przygotujRaport, przywroc, sprawdzDane, sprawdzOcene, zmien } from './produkty.ts';
+import { jakoCsv, jakoTxt, numerAliexpress } from './raport.ts';
 import { utworzSerwer } from './serwer.ts';
 
 function tymczasowaBaza() {
@@ -86,11 +87,35 @@ testuj('TOP 10 jest ręczne, ograniczone, a edycja produktu nie kasuje oceny', (
   pusta.close();
 });
 
+testuj('paczka dla mentora wymaga 10 różnych linków AliExpress', () => {
+  const baza = otworzBaze(':memory:');
+  for (let i = 0; i < 9; i += 1) dodaj(baza, sprawdzDane({ adres: `https://pl.aliexpress.com/item/${100 + i}.html?spm=x`, tytul: `Rzecz ${i}` }));
+  const inny = dodaj(baza, sprawdzDane({ adres: 'https://allegro.example/oferta/1', tytul: 'Z innego portalu' }));
+  for (const p of lista(baza)) ocen(baza, p.id, { ...pustaOcena(), top10: true });
+  sprawdz.throws(() => przygotujRaport(baza), /Brak pełnego linku/);
+  ocen(baza, inny.id, { ...pustaOcena(), top10: true, linkAliexpress: 'https://www.aliexpress.com/item/100.html' });
+  sprawdz.throws(() => przygotujRaport(baza), /Powtórzony/);
+  ocen(baza, inny.id, { ...pustaOcena(), top10: true, linkAliexpress: 'https://www.aliexpress.com/item/999.html' });
+  const raport = przygotujRaport(baza);
+  sprawdz.equal(raport.pozycje.length, 10);
+  sprawdz.ok(jakoTxt(raport.pozycje).includes('?spm=x'), 'oryginalny adres bez zmian');
+  sprawdz.ok(jakoCsv(raport.pozycje).startsWith('\uFEFFlp;'));
+  sprawdz.equal(numerAliexpress('https://a.aliexpress.com/_abc'), null);
+  sprawdz.equal(numerAliexpress('https://aliexpress.com.zly.example/item/1.html'), null);
+  sprawdz.equal(oznaczWyslany(baza, raport.id), true);
+  sprawdz.equal(oznaczWyslany(baza, raport.id), false);
+  const pusta = otworzBaze(':memory:');
+  przywroc(pusta, { wersja: 1, produkty: lista(baza), raporty: listaRaportow(baza) });
+  sprawdz.deepEqual(listaRaportow(pusta), listaRaportow(baza));
+  baza.close();
+  pusta.close();
+});
+
 testuj('migracja starszej bazy zachowuje produkty i robi kopię', () => {
   const { katalog, plik, sprzataj } = tymczasowaBaza();
   const stara = otworzBaze(plik);
   dodaj(stara, sprawdzDane({ adres: 'https://example.com/s', tytul: 'Stary' }));
-  stara.exec('ALTER TABLE produkty DROP COLUMN ocena; PRAGMA user_version = 2');
+  stara.exec('DROP TABLE raporty; ALTER TABLE produkty DROP COLUMN ocena; PRAGMA user_version = 2');
   stara.close();
   const nowa = otworzBaze(plik);
   sprawdz.equal(lista(nowa)[0]!.tytul, 'Stary');

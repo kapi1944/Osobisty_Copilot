@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { cenaMinimalna, limitTop, pustaOcena, wagi, wynik, type NazwaOceny, type Ocena, type TakNie } from './ocena.ts';
+import { numerAliexpress, zbudujPaczke, type Raport } from './raport.ts';
 
 export interface DaneProduktu {
   adres: string;
@@ -101,6 +102,8 @@ export function sprawdzOcene(dane: unknown): Ocena {
   if (d.wartaCeny !== undefined && d.wartaCeny !== null && d.wartaCeny !== 'TAK' && d.wartaCeny !== 'NIE') throw new BladDanych('Niepoprawna odpowiedź o wartości.');
   ocena.wartaCeny = (d.wartaCeny as TakNie) ?? null;
   ocena.top10 = d.top10 === true;
+  ocena.linkAliexpress = tekst(d.linkAliexpress, 'link AliExpress', 4000);
+  if (ocena.linkAliexpress && !numerAliexpress(ocena.linkAliexpress)) throw new BladDanych('Podaj pełny link AliExpress (…/item/numer.html).');
   return ocena;
 }
 
@@ -163,6 +166,40 @@ export function usun(baza: DatabaseSync, id: string): boolean {
   return baza.prepare('DELETE FROM produkty WHERE id = ?').run(id).changes === 1;
 }
 
+export function listaRaportow(baza: DatabaseSync): Raport[] {
+  return baza.prepare('SELECT * FROM raporty ORDER BY przygotowano DESC, id').all()
+    .map((w) => ({ ...w, pozycje: JSON.parse(String(w.pozycje)) }) as unknown as Raport);
+}
+
+function wstawRaport(baza: DatabaseSync, r: Raport) {
+  baza.prepare('INSERT INTO raporty (id, przygotowano, wyslano, pozycje) VALUES (?, ?, ?, ?)').run(r.id, r.przygotowano, r.wyslano, JSON.stringify(r.pozycje));
+}
+
+/** Zapisuje migawkę paczki, tylko gdy jest kompletna. */
+export function przygotujRaport(baza: DatabaseSync): Raport {
+  const { pozycje, braki } = zbudujPaczke(lista(baza));
+  if (braki.length > 0) throw new BladDanych(braki.join(' '));
+  const raport = { id: randomUUID(), przygotowano: new Date().toISOString(), wyslano: null, pozycje };
+  wstawRaport(baza, raport);
+  return raport;
+}
+
+export function oznaczWyslany(baza: DatabaseSync, id: string): boolean {
+  return baza.prepare('UPDATE raporty SET wyslano = ? WHERE id = ? AND wyslano IS NULL').run(new Date().toISOString(), id).changes === 1;
+}
+
+function sprawdzRaport(dane: unknown): Raport {
+  const r = dane as Record<string, unknown> | null;
+  const id = tekst(r?.id, 'id raportu', 100);
+  if (!id || !Array.isArray(r?.pozycje)) throw new BladDanych('Niepoprawny raport w kopii.');
+  const pozycje = r.pozycje.map((w: Record<string, unknown>) => {
+    const link = tekst(w?.link, 'link', 4000);
+    if (!numerAliexpress(link)) throw new BladDanych('Raport w kopii ma niepoprawny link.');
+    return { tytul: tekst(w?.tytul, 'tytuł'), link };
+  });
+  return { id, przygotowano: tekst(r.przygotowano, 'przygotowano', 40), wyslano: tekst(r.wyslano, 'wysłano', 40) || null, pozycje };
+}
+
 export function doCsv(produkty: Produkt[]): string {
   const komorka = (wartosc: string | number | null) => {
     if (wartosc === null) return '';
@@ -178,7 +215,7 @@ export function doCsv(produkty: Produkt[]): string {
 
 /** Dokłada z kopii produkty, których nie ma. Niczego nie nadpisuje ani nie usuwa. */
 export function przywroc(baza: DatabaseSync, kopia: unknown, przedZapisem: () => void = () => {}): { dodane: number; pominiete: number } {
-  const k = kopia as { wersja?: unknown; produkty?: unknown } | null;
+  const k = kopia as { wersja?: unknown; produkty?: unknown; raporty?: unknown } | null;
   if (k?.wersja !== 1 || !Array.isArray(k.produkty)) throw new BladDanych('To nie jest kopia katalogu w wersji 1.');
   // Najpierw walidacja całości, żeby błędny plik nie zapisał się częściowo.
   const produkty = k.produkty.map((w: Record<string, unknown>): Produkt => {
@@ -195,6 +232,7 @@ export function przywroc(baza: DatabaseSync, kopia: unknown, przedZapisem: () =>
       ocena: w.ocena === undefined ? pustaOcena() : sprawdzOcene(w.ocena),
     };
   });
+  const raporty = Array.isArray(k.raporty) ? k.raporty.map(sprawdzRaport) : [];
   przedZapisem();
   const istnieje = baza.prepare('SELECT 1 FROM produkty WHERE id = ?');
   let dodane = 0;
@@ -206,6 +244,8 @@ export function przywroc(baza: DatabaseSync, kopia: unknown, przedZapisem: () =>
       wstaw(baza, { ...produkt, ocena: { ...produkt.ocena, top10 } });
       dodane += 1;
     }
+    const jestRaport = baza.prepare('SELECT 1 FROM raporty WHERE id = ?');
+    for (const raport of raporty) if (!jestRaport.get(raport.id)) wstawRaport(baza, raport);
     baza.exec('COMMIT');
   } catch (blad) {
     baza.exec('ROLLBACK');
