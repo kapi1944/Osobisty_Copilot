@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { cenaMinimalna, limitTop, pustaOcena, wagi, wynik, type NazwaOceny, type Ocena, type TakNie } from './ocena.ts';
 
 export interface DaneProduktu {
   adres: string;
@@ -19,6 +20,7 @@ export interface Produkt extends DaneProduktu {
   adresKanoniczny: string;
   utworzono: string;
   zmieniono: string;
+  ocena: Ocena;
 }
 
 export class BladDanych extends Error {}
@@ -81,25 +83,71 @@ export function sprawdzDane(dane: unknown): DaneProduktu {
   };
 }
 
+export function sprawdzOcene(dane: unknown): Ocena {
+  if (typeof dane !== 'object' || dane === null) throw new BladDanych('Brak danych oceny.');
+  const d = dane as Partial<Record<keyof Ocena, unknown>>;
+  const ocena = pustaOcena();
+  for (const [nazwa, punkt] of Object.entries(d.punkty ?? {})) {
+    if (!Object.hasOwn(wagi, nazwa) || !Number.isInteger(punkt) || (punkt as number) < 0 || (punkt as number) > 5) throw new BladDanych('Ocena to liczba całkowita od 0 do 5.');
+    ocena.punkty[nazwa as NazwaOceny] = punkt as number;
+  }
+  const odpowiedzi = Object.entries(d.lista ?? {});
+  if (odpowiedzi.length > 200) throw new BladDanych('Za długa lista kontrolna.');
+  ocena.lista = Object.fromEntries(odpowiedzi.map(([id, o]) => {
+    if (!/^[\w-]{1,60}$/.test(id) || (o !== 'TAK' && o !== 'NIE')) throw new BladDanych('Niepoprawna odpowiedź na liście kontrolnej.');
+    return [id, o as TakNie];
+  }));
+  ocena.kosztPln = kwota(d.kosztPln, 'koszt w PLN');
+  if (d.wartaCeny !== undefined && d.wartaCeny !== null && d.wartaCeny !== 'TAK' && d.wartaCeny !== 'NIE') throw new BladDanych('Niepoprawna odpowiedź o wartości.');
+  ocena.wartaCeny = (d.wartaCeny as TakNie) ?? null;
+  ocena.top10 = d.top10 === true;
+  return ocena;
+}
+
+function zWiersza(wiersz: object): Produkt {
+  const w = wiersz as Produkt & { ocena: string };
+  return { ...w, ocena: { ...pustaOcena(), ...JSON.parse(String(w.ocena)) } };
+}
+
+/** Powód, dla którego produkt nie może trafić do TOP 10, albo null. */
+function przeszkodaTop(baza: DatabaseSync, id: string, adresKanoniczny: string): string | null {
+  const wybrane = lista(baza).filter((p) => p.ocena.top10 && p.id !== id);
+  if (wybrane.length >= limitTop) return `TOP ${limitTop} jest pełne. Najpierw usuń z niego inny produkt.`;
+  if (wybrane.some((p) => p.adresKanoniczny === adresKanoniczny)) return 'W TOP 10 jest już produkt z tym samym adresem.';
+  return null;
+}
+
+export function ocen(baza: DatabaseSync, id: string, ocena: Ocena): boolean {
+  const produkt = lista(baza).find((p) => p.id === id);
+  if (!produkt) return false;
+  if (ocena.top10) {
+    const przeszkoda = przeszkodaTop(baza, id, produkt.adresKanoniczny);
+    if (przeszkoda) throw new BladDanych(przeszkoda);
+  }
+  baza.prepare('UPDATE produkty SET ocena = ?, zmieniono = ? WHERE id = ?').run(JSON.stringify(ocena), new Date().toISOString(), id);
+  return true;
+}
+
 const kolumny = ['id', 'adres', 'adresKanoniczny', 'tytul', 'kategoria', 'notatki', 'cena', 'walutaCeny', 'wysylka', 'walutaWysylki', 'dataObserwacji', 'utworzono', 'zmieniono'] as const;
 
 export function lista(baza: DatabaseSync): Produkt[] {
-  return baza.prepare('SELECT * FROM produkty ORDER BY utworzono DESC, id').all().map((w) => ({ ...w })) as unknown as Produkt[];
+  return baza.prepare('SELECT * FROM produkty ORDER BY utworzono DESC, id').all().map(zWiersza);
 }
 
 function wstaw(baza: DatabaseSync, produkt: Produkt) {
   baza.prepare(`INSERT INTO produkty (${kolumny.join(', ')}) VALUES (${kolumny.map(() => '?').join(', ')})`)
     .run(...kolumny.map((k) => produkt[k]));
+  baza.prepare('UPDATE produkty SET ocena = ? WHERE id = ?').run(JSON.stringify(produkt.ocena), produkt.id);
 }
 
 export function znajdzDuplikat(baza: DatabaseSync, adres: string, pomin = ''): Produkt | undefined {
   const wiersz = baza.prepare('SELECT * FROM produkty WHERE adresKanoniczny = ? AND id <> ? LIMIT 1').get(kanonizuj(adres), pomin);
-  return wiersz ? ({ ...wiersz } as unknown as Produkt) : undefined;
+  return wiersz ? zWiersza(wiersz) : undefined;
 }
 
 export function dodaj(baza: DatabaseSync, dane: DaneProduktu): Produkt {
   const teraz = new Date().toISOString();
-  const produkt = { ...dane, id: randomUUID(), adresKanoniczny: kanonizuj(dane.adres), utworzono: teraz, zmieniono: teraz };
+  const produkt = { ...dane, id: randomUUID(), adresKanoniczny: kanonizuj(dane.adres), utworzono: teraz, zmieniono: teraz, ocena: pustaOcena() };
   wstaw(baza, produkt);
   return produkt;
 }
@@ -123,8 +171,9 @@ export function doCsv(produkty: Produkt[]): string {
     const bezpieczna = /^[=+\-@\t\r]/.test(wartosc) ? `'${wartosc}` : wartosc;
     return `"${bezpieczna.replaceAll('"', '""')}"`;
   };
-  const wiersze = produkty.map((p) => kolumny.map((k) => komorka(p[k])).join(';'));
-  return `\uFEFF${[kolumny.join(';'), ...wiersze].join('\r\n')}\r\n`;
+  const naglowki = [...kolumny, 'wynik', 'cenaMinimalnaPln', 'top10'];
+  const wiersze = produkty.map((p) => [...kolumny.map((k) => p[k]), wynik(p.ocena.punkty), cenaMinimalna(p), p.ocena.top10 ? 'tak' : 'nie'].map(komorka).join(';'));
+  return `\uFEFF${[naglowki.join(';'), ...wiersze].join('\r\n')}\r\n`;
 }
 
 /** Dokłada z kopii produkty, których nie ma. Niczego nie nadpisuje ani nie usuwa. */
@@ -142,6 +191,8 @@ export function przywroc(baza: DatabaseSync, kopia: unknown, przedZapisem: () =>
       adresKanoniczny: kanonizuj(dane.adres),
       utworzono: tekst(w.utworzono, 'utworzono', 40) || new Date().toISOString(),
       zmieniono: tekst(w.zmieniono, 'zmieniono', 40) || new Date().toISOString(),
+      // Starsze kopie nie mają oceny.
+      ocena: w.ocena === undefined ? pustaOcena() : sprawdzOcene(w.ocena),
     };
   });
   przedZapisem();
@@ -151,7 +202,8 @@ export function przywroc(baza: DatabaseSync, kopia: unknown, przedZapisem: () =>
   try {
     for (const produkt of produkty) {
       if (istnieje.get(produkt.id)) continue;
-      wstaw(baza, produkt);
+      const top10 = produkt.ocena.top10 && !przeszkodaTop(baza, produkt.id, produkt.adresKanoniczny);
+      wstaw(baza, { ...produkt, ocena: { ...produkt.ocena, top10 } });
       dodane += 1;
     }
     baza.exec('COMMIT');
